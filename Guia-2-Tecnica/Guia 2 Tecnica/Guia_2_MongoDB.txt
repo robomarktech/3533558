@@ -1,0 +1,73 @@
+// SENA | Guia 2 | Ficha 3533558 | Mario Alexander Perez Sandoval
+// Ejecutar en mongosh, por bloques. Consultas reconstruidas segun la guia.
+// Usar una copia ORIGINAL de movies. Los puntos 26-30 modifican datos.
+db = db.getSiblingDB('Guia_2_SENA');
+// 1. Peliculas de 1994
+ db.movies.find({year:1994},{_id:0,title:1,year:1});
+ db.movies.countDocuments({year:1994});
+// 2. Tom Hanks
+ db.movies.find({cast:'Tom Hanks'},{_id:0,title:1,year:1});
+// 3. Tom Hanks y Meg Ryan
+ db.movies.find({cast:{$all:['Tom Hanks','Meg Ryan']}},{_id:0,title:1,year:1});
+// 4. Ciencia ficcion desde 2000
+ db.movies.find({genres:'Science Fiction',year:{$gte:2000}});
+// 5. Ciencia ficcion y accion
+ db.movies.find({genres:{$all:['Science Fiction','Action']}});
+// 6. Dos generos y ninguno
+ db.movies.countDocuments({genres:{$size:2}});
+ db.movies.countDocuments({genres:{$size:0}});
+// 7. Titulos que comienzan por The
+ db.movies.find({title:/^The /});
+// 8. Veinte o mas actores
+ db.movies.find({'cast.19':{$exists:true}});
+// 9. Cinco peliculas recientes
+ db.movies.find({year:{$gte:2020}},{_id:0,title:1,year:1}).sort({year:-1}).limit(5);
+// 10. Peliculas por decada
+ db.movies.aggregate([{$group:{_id:{$subtract:['$year',{$mod:['$year',10]}]},total:{$sum:1}}},{$sort:{_id:1}}]);
+// 11. Diez generos principales
+ db.movies.aggregate([{$unwind:'$genres'},{$group:{_id:'$genres',total:{$sum:1}}},{$sort:{total:-1}},{$limit:10}]);
+// 12. Diez actores principales
+ db.movies.aggregate([{$unwind:'$cast'},{$group:{_id:'$cast',total:{$sum:1}}},{$sort:{total:-1}},{$limit:10}]);
+// 13. Tres repartos mas grandes
+ db.movies.aggregate([{$project:{_id:0,title:1,year:1,nActores:{$size:'$cast'}}},{$sort:{nActores:-1}},{$limit:3}]);
+// 14. Anio con mas peliculas
+ db.movies.aggregate([{$group:{_id:'$year',total:{$sum:1}}},{$sort:{total:-1}},{$limit:1}]);
+// 15. Titulos repetidos
+ db.movies.aggregate([{$group:{_id:'$title',total:{$sum:1},anios:{$push:'$year'}}},{$match:{total:{$gt:1}}},{$sort:{total:-1}},{$limit:5}]);
+// 16. Promedio de actores por decada
+ db.movies.aggregate([{$group:{_id:{$subtract:['$year',{$mod:['$year',10]}]},promedio:{$avg:{$size:'$cast'}}}},{$sort:{_id:1}}]);
+// 17. Genero dominante por decada
+ db.movies.aggregate([{$unwind:'$genres'},{$group:{_id:{decada:{$subtract:['$year',{$mod:['$year',10]}]},genero:'$genres'},total:{$sum:1}}},{$sort:{'_id.decada':1,total:-1,'_id.genero':1}},{$group:{_id:'$_id.decada',genero:{$first:'$_id.genero'},total:{$first:'$total'}}},{$sort:{_id:1}}]);
+// 18. Companeros de Tom Hanks
+ db.movies.aggregate([{$match:{cast:'Tom Hanks'}},{$unwind:'$cast'},{$match:{cast:{$ne:'Tom Hanks'}}},{$group:{_id:'$cast',total:{$sum:1}}},{$sort:{total:-1}}]);
+// 19. Rangos de actores
+ db.movies.aggregate([{$project:{nActores:{$size:'$cast'}}},{$bucket:{groupBy:'$nActores',boundaries:[0,1,3,6,20,100],default:'Otros',output:{total:{$sum:1}}}}]);
+// 20. Trayectoria de generos
+ db.movies.aggregate([{$unwind:'$genres'},{$group:{_id:'$genres',primero:{$min:'$year'},ultimo:{$max:'$year'},total:{$sum:1}}},{$match:{total:{$gt:500}}},{$sort:{total:-1}}]);
+// 21. Tres resumenes con facet
+ db.movies.aggregate([{$facet:{porDecada:[{$group:{_id:{$subtract:['$year',{$mod:['$year',10]}]},total:{$sum:1}}},{$sort:{_id:1}}],generos:[{$unwind:'$genres'},{$group:{_id:'$genres',total:{$sum:1}}},{$sort:{total:-1}},{$limit:5}],miniaturas:[{$match:{thumbnail:{$exists:true,$ne:null}}},{$count:'total'}]}}]);
+// 22. Busqueda de texto
+ db.movies.createIndex({title:'text',extract:'text'});
+ db.movies.find({$text:{$search:'alien'}},{_id:0,title:1,year:1,score:{$meta:'textScore'}}).sort({score:{$meta:'textScore'}});
+// 23. Coleccion actors (reemplaza actors si existe; usar copia de trabajo)
+ db.movies.aggregate([{$unwind:'$cast'},{$group:{_id:'$cast',totalPeliculas:{$sum:1},primerAnio:{$min:'$year'},ultimoAnio:{$max:'$year'}}},{$project:{nombre:'$_id',totalPeliculas:1,primerAnio:1,ultimoAnio:1}},{$out:'actors'}]);
+// 24. Ficha de Keanu Reeves
+ db.actors.aggregate([{$match:{nombre:'Keanu Reeves'}},{$lookup:{from:'movies',localField:'nombre',foreignField:'cast',as:'peliculas'}},{$project:{_id:0,nombre:1,totalPeliculas:1,primerAnio:1,ultimoAnio:1,'peliculas.title':1}}]);
+// 25. Acumulado desde 1990
+ db.movies.aggregate([{$match:{year:{$gte:1990}}},{$group:{_id:'$year',total:{$sum:1}}},{$setWindowFields:{sortBy:{_id:1},output:{acumulado:{$sum:'$total',window:{documents:['unbounded','current']}}}}},{$sort:{_id:1}}]);
+// 26-30: MODIFICACIONES. No volver a ejecutar sobre la coleccion ya modificada.
+// Para reproducir las evidencias, ejecutar individualmente sobre una copia original.
+// 26. Decada
+// db.movies.updateMany({},[{$set:{decada:{$subtract:['$year',{$mod:['$year',10]}]}}}]);
+// 27. Reparto
+// db.movies.updateMany({cast:{$size:0}},{$set:{sinReparto:true}});
+// db.movies.updateMany({'cast.0':{$exists:true}},[{$set:{nActores:{$size:'$cast'}}}]);
+// 28. Clasico y Silent
+// db.movies.updateMany({year:{$lt:1930}},{$addToSet:{genres:'Clásico'}});
+// db.movies.updateMany({year:{$gte:2000}},{$pull:{genres:'Silent'}});
+// 29. Eliminar miniaturas
+// db.movies.updateMany({},{$unset:{thumbnail:'',thumbnail_width:'',thumbnail_height:''}});
+// db.movies.countDocuments({thumbnail:{$exists:true}});
+// 30. Eliminar peliculas sin reparto y sin genero
+// db.movies.deleteMany({cast:{$size:0},genres:{$size:0}});
+// db.movies.countDocuments({cast:{$size:0},genres:{$size:0}});
